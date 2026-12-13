@@ -22,24 +22,42 @@ def tg_send(text):
     requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
                   json={"chat_id": CHAT_ID, "text": text}, timeout=15)
 
-pos = [p for p in gate_get("/futures/usdt/positions") if float(p["size"]) != 0]
+def run_once():
+    pos = [p for p in gate_get("/futures/usdt/positions") if float(p["size"]) != 0]
+    lines, total, signs = [], 0.0, {}
+    for p in pos:
+        pnl = float(p["unrealised_pnl"])
+        total += pnl
+        signs[p["contract"]] = 1 if pnl > 0 else -1
+        side = "LONG" if float(p["size"]) > 0 else "SHORT"
+        icon = "🟢 DƯƠNG" if pnl > 0 else "🔴 ÂM" if pnl < 0 else "⚪ HÒA"
+        lines.append(f"{p['contract']} {side} x{p['leverage']}\n  Entry {p['entry_price']} | Mark {p['mark_price']}\n  PnL: {pnl:+.4f} USDT {icon}")
+    lines.append(f"\nTổng: {total:+.4f} USDT")
+    report = "\n".join(lines) if pos else "Không có lệnh nào đang mở."
 
-lines, total, signs = [], 0.0, {}
-for p in pos:
-    pnl = float(p["unrealised_pnl"])
-    total += pnl
-    signs[p["contract"]] = 1 if pnl > 0 else -1
-    side = "LONG" if float(p["size"]) > 0 else "SHORT"
-    icon = "🟢 DƯƠNG" if pnl > 0 else "🔴 ÂM" if pnl < 0 else "⚪ HÒA"
-    lines.append(f"{p['contract']} {side} x{p['leverage']}\n  Entry {p['entry_price']} | Mark {p['mark_price']}\n  PnL: {pnl:+.4f} USDT {icon}")
-lines.append(f"\nTổng: {total:+.4f} USDT")
-report = "\n".join(lines) if pos else "Không có lệnh nào đang mở."
+    old = json.load(open(STATE)) if os.path.exists(STATE) else {}
+    changed = [c for c, s in signs.items() if c in old and old[c] != s]
+    opened = [c for c in signs if c not in old]
+    closed = [c for c in old if c not in signs]
+    json.dump(signs, open(STATE, "w"))
 
-old = json.load(open(STATE)) if os.path.exists(STATE) else {}
-changed = [c for c, s in signs.items() if c in old and old[c] != s]
-json.dump(signs, open(STATE, "w"))
+    if MANUAL:
+        tg_send(report)
+    elif changed or opened or closed:
+        msg = []
+        if changed: msg.append("⚠️ Đổi dấu PnL: " + ", ".join(changed))
+        if opened and old: msg.append("🆕 Lệnh mới: " + ", ".join(opened))
+        if closed: msg.append("✅ Đã đóng: " + ", ".join(closed))
+        if msg:
+            tg_send("\n".join(msg) + "\n\n" + report)
 
 if MANUAL:
-    tg_send(report)
-elif changed:
-    tg_send("⚠️ Đổi dấu PnL: " + ", ".join(changed) + "\n\n" + report)
+    run_once()
+else:
+    for i in range(5):
+        try:
+            run_once()
+        except Exception as e:
+            print("loi:", type(e).__name__)
+        if i < 4:
+            time.sleep(60)
