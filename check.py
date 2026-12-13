@@ -13,7 +13,7 @@ def gate_get(path):
     body_hash = hashlib.sha512(b"").hexdigest()
     msg = f"GET\n{PREFIX}{path}\n\n{body_hash}\n{ts}"
     sign = hmac.new(GATE_SECRET.encode(), msg.encode(), hashlib.sha512).hexdigest()
-    h = {"KEY": GATE_KEY, "Timestamp": ts, "SIGN": sign, "Accept": "application/json"}
+    h = {"KEY": GATE_KEY, "Timestamp": ts, "SIGN": sign, "Accept": "application/json", "X-Gate-Size-Decimal": "1"}
     r = requests.get(HOST + PREFIX + path, headers=h, timeout=15)
     r.raise_for_status()
     return r.json()
